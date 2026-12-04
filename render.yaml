@@ -1,0 +1,54 @@
+# Blueprint do Render: cria a API sozinha a partir deste repositório.
+# Os valores marcados "sync: false" o Render PERGUNTA na hora de criar (segredos e endereços): nada secreto fica neste arquivo.
+services:
+  - type: web
+    name: mjstore-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter               # US$ 7/mês: não dorme, 512 MB de memória e 0,5 CPU
+    region: virginia            # o Render não tem região no Brasil; Virginia/Ohio são as mais próximas
+    healthCheckPath: /saude
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"              # confira nos logs (veja o guia); pode precisar ser 2
+      - key: DIAGNOSTICO_IP
+        value: "true"           # só na 1ª subida; depois mude para false
+      - key: DB_POOL
+        value: "5"
+      - key: COOKIE_SAMESITE
+        value: Lax
+      - key: NOME_LOJA
+        value: MjStore
+      - key: PIX_NOME
+        value: MJSTORE          # nome do recebedor no QR Code (até 25 letras, sem acento)
+      - key: PIX_CIDADE
+        value: SAO PAULO        # cidade do recebedor (até 15 letras, sem acento)
+      # ── o Render pergunta estes na criação ──
+      - key: DATABASE_URL       # string do Supabase: Session pooler, porta 5432
+        sync: false
+      - key: JWT_SECRET         # do gerar-chaves.js
+        sync: false
+      - key: APP_ENC_KEY        # do gerar-chaves.js
+        sync: false
+      - key: PIX_CHAVE          # chave Pix do CNPJ da loja
+        sync: false
+      - key: PUBLIC_URL         # https://api.SEUDOMINIO.com.br
+        sync: false
+      - key: APP_URL            # https://www.SEUDOMINIO.com.br
+        sync: false
+      - key: CORS_ORIGINS       # https://www.SEUDOMINIO.com.br (igual ao APP_URL)
+        sync: false
+      - key: RESEND_API_KEY     # pode ficar vazio no 1º teste (sem ele, nenhum e-mail sai)
+        sync: false
+      - key: EMAIL_FROM         # MjStore <pedidos@SEUDOMINIO.com.br>
+        sync: false
+      - key: EMAIL_LOJA         # e-mail do dono
+        sync: false
+      - key: ADMIN_BOOTSTRAP_EMAIL   # cria o 1º administrador na subida; apague as duas linhas depois
+        sync: false
+      - key: ADMIN_BOOTSTRAP_SENHA
+        sync: false

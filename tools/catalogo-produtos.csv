@@ -1,0 +1,189 @@
+id,nome,subtitulo,familia
+0,"Brasil 1970","Seleção · Treino",sel
+1,"Holanda 1974","Seleção · Titular",sel
+2,"Argentina 1986","Seleção · Titular",sel
+3,"Alemanha 1990","Seleção · Reserva",sel
+4,"Alvinegra 1983","Clube · Listrada",clu
+5,"Colorado 1988","Clube · Titular",clu
+6,"Tricolor 1992","Clube · Gola polo",clu
+7,"Cruz-maltina 1997","Clube · Faixa",clu
+8,"Corinthians 1983","Clube · Titular",clu
+9,"Corinthians 1989","Clube · Reserva",clu
+10,"Corinthians 1994","Clube · Faixa",clu
+11,"Corinthians 1999","Clube · Listrada",clu
+12,"Palmeiras 1983","Clube · Titular",clu
+13,"Palmeiras 1989","Clube · Reserva",clu
+14,"Palmeiras 1994","Clube · Faixa",clu
+15,"Palmeiras 1999","Clube · Listrada",clu
+16,"Santos 1983","Clube · Titular",clu
+17,"Santos 1989","Clube · Reserva",clu
+18,"Santos 1994","Clube · Faixa",clu
+19,"Santos 1999","Clube · Listrada",clu
+20,"Flamengo 1983","Clube · Titular",clu
+21,"Flamengo 1989","Clube · Reserva",clu
+22,"Flamengo 1994","Clube · Faixa",clu
+23,"Flamengo 1999","Clube · Listrada",clu
+24,"São Paulo 1983","Clube · Titular",clu
+25,"São Paulo 1989","Clube · Reserva",clu
+26,"São Paulo 1994","Clube · Faixa",clu
+27,"São Paulo 1999","Clube · Listrada",clu
+28,"Botafogo 1983","Clube · Titular",clu
+29,"Botafogo 1989","Clube · Reserva",clu
+30,"Botafogo 1994","Clube · Faixa",clu
+31,"Botafogo 1999","Clube · Listrada",clu
+32,"Fluminense 1983","Clube · Titular",clu
+33,"Fluminense 1989","Clube · Reserva",clu
+34,"Fluminense 1994","Clube · Faixa",clu
+35,"Fluminense 1999","Clube · Listrada",clu
+36,"Vasco da Gama 1983","Clube · Titular",clu
+37,"Vasco da Gama 1989","Clube · Reserva",clu
+38,"Vasco da Gama 1994","Clube · Faixa",clu
+39,"Vasco da Gama 1999","Clube · Listrada",clu
+40,"Grêmio 1983","Clube · Titular",clu
+41,"Grêmio 1989","Clube · Reserva",clu
+42,"Grêmio 1994","Clube · Faixa",clu
+43,"Grêmio 1999","Clube · Listrada",clu
+44,"Internacional 1983","Clube · Titular",clu
+45,"Internacional 1989","Clube · Reserva",clu
+46,"Internacional 1994","Clube · Faixa",clu
+47,"Internacional 1999","Clube · Listrada",clu
+48,"River Plate 1983","Clube · Titular",clu
+49,"River Plate 1989","Clube · Reserva",clu
+50,"River Plate 1994","Clube · Faixa",clu
+51,"River Plate 1999","Clube · Listrada",clu
+52,"Boca Juniors 1983","Clube · Titular",clu
+53,"Boca Juniors 1989","Clube · Reserva",clu
+54,"Boca Juniors 1994","Clube · Faixa",clu
+55,"Boca Juniors 1999","Clube · Listrada",clu
+56,"Peñarol 1983","Clube · Titular",clu
+57,"Peñarol 1989","Clube · Reserva",clu
+58,"Peñarol 1994","Clube · Faixa",clu
+59,"Peñarol 1999","Clube · Listrada",clu
+60,"Real Madrid 1983","Clube · Titular",clu
+61,"Real Madrid 1989","Clube · Reserva",clu
+62,"Real Madrid 1994","Clube · Faixa",clu
+63,"Real Madrid 1999","Clube · Listrada",clu
+64,"Barcelona 1983","Clube · Titular",clu
+65,"Barcelona 1989","Clube · Reserva",clu
+66,"Barcelona 1994","Clube · Faixa",clu
+67,"Barcelona 1999","Clube · Listrada",clu
+68,"Manchester United 1983","Clube · Titular",clu
+69,"Manchester United 1989","Clube · Reserva",clu
+70,"Manchester United 1994","Clube · Faixa",clu
+71,"Manchester United 1999","Clube · Listrada",clu
+72,"Liverpool 1983","Clube · Titular",clu
+73,"Liverpool 1989","Clube · Reserva",clu
+74,"Liverpool 1994","Clube · Faixa",clu
+75,"Liverpool 1999","Clube · Listrada",clu
+76,"Bayern de Munique 1983","Clube · Titular",clu
+77,"Bayern de Munique 1989","Clube · Reserva",clu
+78,"Bayern de Munique 1994","Clube · Faixa",clu
+79,"Bayern de Munique 1999","Clube · Listrada",clu
+80,"Juventus 1983","Clube · Titular",clu
+81,"Juventus 1989","Clube · Reserva",clu
+82,"Juventus 1994","Clube · Faixa",clu
+83,"Juventus 1999","Clube · Listrada",clu
+84,"Milan 1983","Clube · Titular",clu
+85,"Milan 1989","Clube · Reserva",clu
+86,"Milan 1994","Clube · Faixa",clu
+87,"Milan 1999","Clube · Listrada",clu
+88,"Paris Saint-Germain 1983","Clube · Titular",clu
+89,"Paris Saint-Germain 1989","Clube · Reserva",clu
+90,"Paris Saint-Germain 1994","Clube · Faixa",clu
+91,"Paris Saint-Germain 1999","Clube · Listrada",clu
+92,"Brasil 1983","Seleção · Titular",sel
+93,"Brasil 1989","Seleção · Reserva",sel
+94,"Brasil 1994","Seleção · Faixa",sel
+95,"Brasil 1999","Seleção · Listrada",sel
+96,"Argentina 1983","Seleção · Titular",sel
+97,"Argentina 1989","Seleção · Reserva",sel
+98,"Argentina 1994","Seleção · Faixa",sel
+99,"Argentina 1999","Seleção · Listrada",sel
+100,"Uruguai 1983","Seleção · Titular",sel
+101,"Uruguai 1989","Seleção · Reserva",sel
+102,"Uruguai 1994","Seleção · Faixa",sel
+103,"Uruguai 1999","Seleção · Listrada",sel
+104,"Colômbia 1983","Seleção · Titular",sel
+105,"Colômbia 1989","Seleção · Reserva",sel
+106,"Colômbia 1994","Seleção · Faixa",sel
+107,"Colômbia 1999","Seleção · Listrada",sel
+108,"Holanda 1983","Seleção · Titular",sel
+109,"Holanda 1989","Seleção · Reserva",sel
+110,"Holanda 1994","Seleção · Faixa",sel
+111,"Holanda 1999","Seleção · Listrada",sel
+112,"Alemanha 1983","Seleção · Titular",sel
+113,"Alemanha 1989","Seleção · Reserva",sel
+114,"Alemanha 1994","Seleção · Faixa",sel
+115,"Alemanha 1999","Seleção · Listrada",sel
+116,"Itália 1983","Seleção · Titular",sel
+117,"Itália 1989","Seleção · Reserva",sel
+118,"Itália 1994","Seleção · Faixa",sel
+119,"Itália 1999","Seleção · Listrada",sel
+120,"França 1983","Seleção · Titular",sel
+121,"França 1989","Seleção · Reserva",sel
+122,"França 1994","Seleção · Faixa",sel
+123,"França 1999","Seleção · Listrada",sel
+124,"Portugal 1983","Seleção · Titular",sel
+125,"Portugal 1989","Seleção · Reserva",sel
+126,"Portugal 1994","Seleção · Faixa",sel
+127,"Portugal 1999","Seleção · Listrada",sel
+128,"Espanha 1983","Seleção · Titular",sel
+129,"Espanha 1989","Seleção · Reserva",sel
+130,"Espanha 1994","Seleção · Faixa",sel
+131,"Espanha 1999","Seleção · Listrada",sel
+132,"Inglaterra 1983","Seleção · Titular",sel
+133,"Inglaterra 1989","Seleção · Reserva",sel
+134,"Inglaterra 1994","Seleção · Faixa",sel
+135,"Inglaterra 1999","Seleção · Listrada",sel
+136,"Pelé (Brasil)","Personalizada · Titular",per
+137,"Pelé (Brasil)","Personalizada · Retrô",per
+138,"Maradona (Argentina)","Personalizada · Titular",per
+139,"Maradona (Argentina)","Personalizada · Retrô",per
+140,"Messi (Argentina)","Personalizada · Titular",per
+141,"Messi (Argentina)","Personalizada · Retrô",per
+142,"Cristiano Ronaldo (Portugal)","Personalizada · Titular",per
+143,"Cristiano Ronaldo (Portugal)","Personalizada · Retrô",per
+144,"Neymar Jr (Brasil)","Personalizada · Titular",per
+145,"Neymar Jr (Brasil)","Personalizada · Retrô",per
+146,"Ronaldo Fenômeno (Brasil)","Personalizada · Titular",per
+147,"Ronaldo Fenômeno (Brasil)","Personalizada · Retrô",per
+148,"Zidane (França)","Personalizada · Titular",per
+149,"Zidane (França)","Personalizada · Retrô",per
+150,"Cruyff (Holanda)","Personalizada · Titular",per
+151,"Cruyff (Holanda)","Personalizada · Retrô",per
+152,"Ronaldinho Gaúcho (Brasil)","Personalizada · Titular",per
+153,"Ronaldinho Gaúcho (Brasil)","Personalizada · Retrô",per
+154,"Romário (Brasil)","Personalizada · Titular",per
+155,"Romário (Brasil)","Personalizada · Retrô",per
+156,"Corinthians 1990 Oversized","Oversized · Lisa",ovs
+157,"Palmeiras 1994 Oversized","Oversized · Listrada",ovs
+158,"Santos 1998 Oversized","Oversized · Lisa",ovs
+159,"Flamengo 2002 Oversized","Oversized · Aros",ovs
+160,"São Paulo 1990 Oversized","Oversized · Listrada",ovs
+161,"Botafogo 1994 Oversized","Oversized · Listrada",ovs
+162,"Fluminense 1998 Oversized","Oversized · Listrada",ovs
+163,"Vasco da Gama 2002 Oversized","Oversized · Faixa",ovs
+164,"Grêmio 1990 Oversized","Oversized · Listrada",ovs
+165,"Internacional 1994 Oversized","Oversized · Lisa",ovs
+166,"River Plate 1998 Oversized","Oversized · Faixa",ovs
+167,"Boca Juniors 2002 Oversized","Oversized · Aros",ovs
+168,"Peñarol 1990 Oversized","Oversized · Listrada",ovs
+169,"Real Madrid 1994 Oversized","Oversized · Lisa",ovs
+170,"Barcelona 1998 Oversized","Oversized · Listrada",ovs
+171,"Manchester United 2002 Oversized","Oversized · Lisa",ovs
+172,"Liverpool 1990 Oversized","Oversized · Lisa",ovs
+173,"Bayern de Munique 1994 Oversized","Oversized · Lisa",ovs
+174,"Juventus 1998 Oversized","Oversized · Listrada",ovs
+175,"Milan 2002 Oversized","Oversized · Listrada",ovs
+176,"Paris Saint-Germain 1990 Oversized","Oversized · Lisa",ovs
+177,"Brasil 1994 Oversized","Oversized · Lisa",ovs
+178,"Argentina 1998 Oversized","Oversized · Listrada",ovs
+179,"Uruguai 2002 Oversized","Oversized · Lisa",ovs
+180,"Colômbia 1990 Oversized","Oversized · Lisa",ovs
+181,"Holanda 1994 Oversized","Oversized · Lisa",ovs
+182,"Alemanha 1998 Oversized","Oversized · Lisa",ovs
+183,"Itália 2002 Oversized","Oversized · Lisa",ovs
+184,"França 1990 Oversized","Oversized · Lisa",ovs
+185,"Portugal 1994 Oversized","Oversized · Lisa",ovs
+186,"Espanha 1998 Oversized","Oversized · Lisa",ovs
+187,"Inglaterra 2002 Oversized","Oversized · Lisa",ovs
