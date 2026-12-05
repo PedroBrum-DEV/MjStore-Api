@@ -30,11 +30,11 @@ public final class Admins {
         this.cfg = cfg; this.db = db; this.tokens = tokens; this.chave = chaveCifra; this.hashFalso = Senhas.hash("nao-existe", cfg.pbkdf2());
     }
 
-    /** Cria o primeiro administrador a partir do ambiente (só se ainda não houver nenhum). */
+    /** Cria o administrador indicado no ambiente (ADMIN_BOOTSTRAP_EMAIL/SENHA), se esse e-mail ainda não existir. */
     public void bootstrap() {
         String e = cfg.get("ADMIN_BOOTSTRAP_EMAIL", ""), s = cfg.get("ADMIN_BOOTSTRAP_SENHA", "");
         if (e.isEmpty() || s.isEmpty()) return;
-        if (Rows.l(db.one("select count(*) as n from usuarios_admin"), "n") > 0) return;
+        if (db.one("select 1 as x from usuarios_admin where lower(email) = lower(?)", e) != null) return;   // já existe: não mexe (a senha atual continua valendo)
         criar(null, "sistema", e, "Administrador", s);
         Log.warn("admin_inicial_criado", "email", Log.mascararEmail(e), "aviso", "remova ADMIN_BOOTSTRAP_SENHA do ambiente");
     }
