@@ -115,6 +115,8 @@ public final class Rotas {
             m.put("bairro", Val.txt(e, "bairro", 1, 60)); m.put("cidade", Val.txt(e, "cidade", 1, 60)); m.put("uf", Val.txt(e, "uf", 2, 2).toUpperCase());
             return Web.Resp.json(201, clientes.adicionarEndereco(uid(c), m)); });
         w.delete("/api/conta/enderecos/{id}", CLI, c -> { clientes.removerEndereco(uid(c), uuid(c.caminho.get("id"))); return null; });
+        w.get("/api/conta/cupons", CLI, c -> db.tx(s -> Cupons.meus(s, uid(c))));
+        w.post("/api/conta/cupons/resgatar", CLI, c -> { String modelo = Val.txt(c.json(), "modelo", 2, 20); return db.tx(s -> Cupons.resgatar(s, uid(c), modelo)); }).limite("resgatar", 20, 600);
         w.get("/api/conta/pedidos", CLI, c -> pedidos.listarDoCliente(uid(c)));
         w.get("/api/conta/pedidos/{id}", CLI, c -> pedidos.obterDoCliente(uid(c), c.caminho.get("id")));
         w.post("/api/conta/pedidos/vincular", CLI, c -> { var b = c.json(); pedidos.vincular(uid(c), Val.txt(b, "id", 6, 16), Val.txt(b, "token", 10, 64)); return ok(); }).limite("vincular", 20, 600);
@@ -122,7 +124,7 @@ public final class Rotas {
         w.delete("/api/conta", CLI, c -> { clientes.excluir(uid(c), Val.txt(c.json(), "senha", 1, 128)); return null; }).limite("excluir", 5, 3600);
 
         // ───────── login do administrador ─────────
-        w.post("/api/admin/entrar", PUB, c -> { var b = c.json(); return admins.entrar(Val.email(b, "email"), Val.txt(b, "senha", 1, 128), c.ip); }).limite("admin_login", 10, 600);
+        w.post("/api/admin/entrar", PUB, c -> { var b = c.json(); var r = admins.entrar(Val.email(b, "email"), Val.txt(b, "senha", 1, 128), c.ip, ua(c)); return r.containsKey("acesso") ? comSessao(c, cfg, "admin", 200, r) : r; }).limite("admin_login", 10, 600);
         w.post("/api/admin/totp/iniciar", MFA, c -> admins.totpIniciar(c.usuario)).limite("admin_totp", 20, 600);
         w.post("/api/admin/totp/confirmar", MFA, c -> comSessao(c, cfg, "admin", 200, admins.totpConfirmar(c.usuario, Val.txt(c.json(), "codigo", 6, 6), c.ip, ua(c)))).limite("admin_totp", 20, 600);
         w.post("/api/admin/totp/verificar", MFA, c -> comSessao(c, cfg, "admin", 200, admins.totpVerificar(c.usuario, Val.txt(c.json(), "codigo", 6, 9), c.ip, ua(c)))).limite("admin_totp", 20, 600);
@@ -140,7 +142,7 @@ public final class Rotas {
         w.put("/api/admin/produtos/{id}", ADM, c -> cat.atualizarProduto(c.usuario, c.ip, inteiro(c.caminho.get("id")), c.json()));
         w.get("/api/admin/estoque", ADM, c -> cat.estoqueAdmin());
         w.put("/api/admin/estoque/{id}", ADM, c -> { var b = c.json();
-            return cat.definirEstoque(c.usuario, c.ip, inteiro(c.caminho.get("id")), b.containsKey("qtd") ? Val.inteiro(b, "qtd", 0, 100000) : null, b.containsKey("oculto") ? Val.bool(b, "oculto", false) : null); });
+            return cat.definirEstoque(c.usuario, c.ip, inteiro(c.caminho.get("id")), b.containsKey("tamanhos") ? b.get("tamanhos") : null, b.containsKey("qtd") ? Val.inteiro(b, "qtd", 0, 100000) : null, b.containsKey("oculto") ? Val.bool(b, "oculto", false) : null); });
         w.put("/api/admin/vitrines/{chave}", ADM, c -> { var b = c.json(); if (!(b.get("ids") instanceof List<?>)) throw ApiError.invalido("Campo \"ids\" inválido."); return cat.definirVitrine(c.usuario, c.ip, c.caminho.get("chave"), new ArrayList<>((List<?>) b.get("ids"))); });
         w.get("/api/admin/cupons", ADM, c -> cat.cupons());
         w.post("/api/admin/cupons", ADM, c -> { var b = c.json(); return Web.Resp.json(201, cat.salvarCupom(c.usuario, c.ip, Val.txt(b, "code", 3, 20), b, true)); });

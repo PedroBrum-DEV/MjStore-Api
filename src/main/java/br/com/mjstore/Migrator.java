@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Aplica db/migration/*.sql em ordem, uma vez cada. Migração já aplicada não pode ser editada (checksum). */
 public final class Migrator {
-    private static final List<String> ARQUIVOS = List.of("V1__base.sql", "V2__catalogo_inicial.sql", "V3__seed_config.sql", "V4__fechar_api_do_supabase.sql");
+    private static final List<String> ARQUIVOS = List.of("V1__base.sql", "V2__catalogo_inicial.sql", "V3__seed_config.sql", "V4__fechar_api_do_supabase.sql", "V5__estoque_por_tamanho.sql", "V6__cupons_resgatados.sql");
 
     public static void rodar(Db db) {
         try (Connection c = db.conexao()) {

@@ -54,11 +54,10 @@ public final class Pedidos {
         for (var e : juntos.entrySet()) {
             String[] k = e.getKey().split("\\|"); int prod = Integer.parseInt(k[0]), q = e.getValue();
             if (q > 20) throw ApiError.invalido("Máximo de 20 unidades por modelo e tamanho.");
-            var p = s.one("select p.nome, p.preco, p.tamanhos, p.ativo, coalesce(e.qtd, 0) as qtd, coalesce(e.oculto, false) as oculto from produtos p left join estoque e on e.produto = p.id where p.id = ?", prod);
+            var p = s.one("select p.nome, p.preco, p.tamanhos, p.ativo, coalesce((select t.qtd from estoque_tam t where t.produto = p.id and t.tamanho = ?), 0) as qtd, coalesce(e.oculto, false) as oculto from produtos p left join estoque e on e.produto = p.id where p.id = ?", k[1], prod);
             if (p == null || !Rows.b(p, "ativo") || Rows.b(p, "oculto")) throw ApiError.invalido("Um dos produtos não está mais disponível.");
             if (!Rows.a(p, "tamanhos").contains(k[1])) throw ApiError.invalido("Tamanho " + k[1] + " indisponível para " + Rows.s(p, "nome") + ".");
-            int pedidoDoProduto = porProduto.merge(prod, q, Integer::sum);
-            if (pedidoDoProduto > Rows.i(p, "qtd")) throw ApiError.conflito("Estoque insuficiente de " + Rows.s(p, "nome") + ".");
+            if (q > Rows.i(p, "qtd")) throw ApiError.conflito("Estoque insuficiente de " + Rows.s(p, "nome") + " no tamanho " + k[1] + ".");   // o estoque é por tamanho
             BigDecimal preco = Rows.d(p, "preco");
             linhas.add(new Linha(prod, Rows.s(p, "nome"), k[1], q, preco)); sub = sub.add(preco.multiply(BigDecimal.valueOf(q))); totalQtd += q;
         }
@@ -216,12 +215,12 @@ public final class Pedidos {
     private boolean confirmarTx(Sql s, Map<String, Object> p, String por, String nota) {
         if (!"aguardando".equals(Rows.s(p, "status"))) return false;
         String id = Rows.s(p, "id"); List<String> faltas = new ArrayList<>();
-        for (var it : s.q("select id, produto, nome, qtd from itens_pedido where pedido_id = ? order by produto", id)) {
-            var e = s.one("select qtd from estoque where produto = ? for update", it.get("produto"));
+        for (var it : s.q("select id, produto, tamanho, nome, qtd from itens_pedido where pedido_id = ? order by produto, tamanho", id)) {
+            var e = s.one("select qtd from estoque_tam where produto = ? and tamanho = ? for update", it.get("produto"), it.get("tamanho"));
             int q = Rows.i(it, "qtd"), tem = e == null ? 0 : Rows.i(e, "qtd"), baixa = Math.min(q, tem);
-            if (baixa > 0) s.u("update estoque set qtd = qtd - ?, atualizado = now() where produto = ?", baixa, it.get("produto"));
+            if (baixa > 0) s.u("update estoque_tam set qtd = qtd - ?, atualizado = now() where produto = ? and tamanho = ?", baixa, it.get("produto"), it.get("tamanho"));
             s.u("update itens_pedido set baixado = ? where id = ?", baixa, it.get("id"));
-            if (baixa < q) faltas.add(Rows.s(it, "nome") + " (pediu " + q + ", havia " + tem + ")");
+            if (baixa < q) faltas.add(Rows.s(it, "nome") + " tam. " + Rows.s(it, "tamanho") + " (pediu " + q + ", havia " + tem + ")");
         }
         s.u("update pedidos set status = 'pago', pago_em = now(), atualizado = now(), estoque_baixado = true, estoque_conflito = ? where id = ?", !faltas.isEmpty(), id);
         s.u("insert into pedido_historico (pedido_id, status, por, nota) values (?, 'pago', ?, ?)", id, por, nota);
@@ -233,8 +232,8 @@ public final class Pedidos {
         String st = Rows.s(p, "status"), id = Rows.s(p, "id");
         if (st.equals("cancelado") || st.equals("entregue")) throw ApiError.conflito("Este pedido não pode mais ser cancelado.");
         if (Rows.b(p, "estoque_baixado")) {
-            for (var it : s.q("select id, produto, baixado from itens_pedido where pedido_id = ? and baixado > 0", id)) {
-                s.u("update estoque set qtd = qtd + ?, atualizado = now() where produto = ?", it.get("baixado"), it.get("produto"));
+            for (var it : s.q("select id, produto, tamanho, baixado from itens_pedido where pedido_id = ? and baixado > 0", id)) {
+                s.u("insert into estoque_tam (produto, tamanho, qtd) values (?, ?, ?) on conflict (produto, tamanho) do update set qtd = estoque_tam.qtd + excluded.qtd, atualizado = now()", it.get("produto"), it.get("tamanho"), it.get("baixado"));
                 s.u("update itens_pedido set baixado = 0 where id = ?", it.get("id"));
             }
         }

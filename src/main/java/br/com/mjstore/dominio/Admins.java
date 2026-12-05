@@ -52,7 +52,7 @@ public final class Admins {
     }
 
     // ───────── etapa 1: e-mail e senha ─────────
-    public Map<String, Object> entrar(String email, String senha, String ip) {
+    public Map<String, Object> entrar(String email, String senha, String ip, String agente) {
         var u = db.one("select * from usuarios_admin where lower(email) = lower(?)", email);
         boolean existe = u != null && Rows.b(u, "ativo");
         boolean bloqueado = existe && u.get("bloqueado_ate") != null && Rows.t(u, "bloqueado_ate").isAfter(Instant.now());
@@ -64,6 +64,13 @@ public final class Admins {
         UUID id = (UUID) u.get("id");
         db.u("update usuarios_admin set falhas = 0, bloqueado_ate = null where id = ?", id);
         if (Senhas.precisaRehash(Rows.s(u, "senha_hash"), cfg.pbkdf2())) db.u("update usuarios_admin set senha_hash = ? where id = ?", Senhas.hash(senha, cfg.pbkdf2()), id);
+        if (!cfg.bool("ADMIN_2FA", true)) {   // ADMIN_2FA=false: entra só com e-mail e senha (decisão do dono da loja). O padrão continua sendo exigir o código.
+            return db.tx(s -> {
+                s.u("update usuarios_admin set ultimo_acesso = now() where id = ?", id);
+                Auditoria.registrar(s, null, ip, "seguranca", "login_sem_2fa", id.toString(), null, null);
+                return tokens.emitirSessao(s, "admin", id, Rows.s(u, "email"), Rows.i(u, "token_versao"), ip, agente);
+            });
+        }
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("etapa", Rows.b(u, "totp_ativo") ? "codigo" : "cadastrar_autenticador");
         r.put("token_mfa", tokens.emitirMfa(id, Rows.s(u, "email"), Rows.i(u, "token_versao")));

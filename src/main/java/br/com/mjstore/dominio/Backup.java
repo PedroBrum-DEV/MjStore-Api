@@ -90,7 +90,7 @@ public final class Backup {
             Properties pr = new Properties(); pr.setProperty("user", usuario); pr.setProperty("password", senha == null ? "" : senha);
             int diferencas = 0;
             try (Connection2 c = new Connection2(jdbcDestino, pr)) {
-                for (String tab : List.of("produtos", "estoque", "pedidos", "itens_pedido", "clientes", "usuarios_admin", "cupons", "auditoria")) {
+                for (String tab : List.of("produtos", "estoque", "estoque_tam", "pedidos", "itens_pedido", "clientes", "usuarios_admin", "cupons", "auditoria")) {
                     long a = origem.one("select count(*) as n from " + tab) .get("n") instanceof Number n ? n.longValue() : -1, b = c.contar(tab);
                     boolean ok = b >= 0 && b <= a + 0 && (a - b) <= Math.max(5, a / 100);   // pode ter havido gravações depois do backup; diferença pequena é normal
                     System.out.printf("   %-16s original=%d restaurado=%d %s%n", tab, a, b, ok ? "ok" : "DIFERENTE");

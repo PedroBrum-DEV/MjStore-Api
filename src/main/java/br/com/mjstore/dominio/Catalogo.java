@@ -28,9 +28,13 @@ public final class Catalogo {
         m.put("selo", r.get("selo")); m.put("tamanhos", r.get("tamanhos")); m.put("atributos", r.get("atributos")); m.put("imagens", r.get("imagens"));
         int q = r.get("qtd") == null ? 0 : Rows.i(r, "qtd");
         m.put("disponivel", q > 0); m.put("qtd", Math.min(q, 20));   // o exato some acima de 20: não expõe o estoque real
+        Map<String, Object> porTam = new LinkedHashMap<>();
+        for (var e : Rows.m(r, "por_tam").entrySet()) porTam.put(e.getKey(), e.getValue() instanceof Number n ? Math.min(n.intValue(), 20) : 0);
+        m.put("estoque_tam", porTam);   // quantas unidades de cada tamanho (também limitado a 20)
         return m;
     }
-    private static final String BASE = "select p.*, coalesce(e.qtd, 0) as qtd from produtos p left join estoque e on e.produto = p.id ";
+    private static final String BASE = "select p.*, coalesce(e.qtd, 0) as qtd, coalesce((select jsonb_object_agg(t.tamanho, t.qtd) from estoque_tam t where t.produto = p.id), '{}'::jsonb) as por_tam "
+        + "from produtos p left join estoque e on e.produto = p.id ";
     public List<Map<String, Object>> listar() {
         return db.q(BASE + "where p.ativo and not coalesce(e.oculto, false) order by p.id").stream().map(Catalogo::pub).toList();
     }
@@ -77,14 +81,17 @@ public final class Catalogo {
 
     public Map<String, Object> criarProduto(Principal quem, String ip, Map<String, Object> b) {
         Map<String, Object> c = campos(b, true);
-        int qtd = b.containsKey("estoque") ? Val.inteiro(b, "estoque", 0, 100000) : 0;
+        @SuppressWarnings("unchecked") List<String> tams = (List<String>) c.get("tamanhos");
+        Map<String, Integer> qt = new LinkedHashMap<>(); for (String t : tams) qt.put(t, 0);
+        if (b.containsKey("estoque_tam")) qt.putAll(lerQtds(b.get("estoque_tam"), tams));
+        else if (b.containsKey("estoque")) qt.put(tams.get(0), Val.inteiro(b, "estoque", 0, 100000));
         return db.tx(s -> {
             s.q("select pg_advisory_xact_lock(727275)");   // dois cadastros ao mesmo tempo não pegam o mesmo número
             int id = Rows.i(s.one("select coalesce(max(id) + 1, 0) as n from produtos"), "n");
             s.u("insert into produtos (id, nome, subtitulo, preco, preco_antigo, selo, tamanhos, atributos, imagens, ativo) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, c.get("nome"), c.getOrDefault("subtitulo", ""), c.get("preco"), c.get("preco_antigo"), c.get("selo"), Json.pg(c.get("tamanhos")),
                 Json.pg(c.getOrDefault("atributos", Map.of())), Json.pg(c.getOrDefault("imagens", List.of())), c.getOrDefault("ativo", true));
-            s.u("insert into estoque (produto, qtd) values (?, ?) on conflict (produto) do update set qtd = excluded.qtd", id, qtd);
+            for (var e : qt.entrySet()) s.u("insert into estoque_tam (produto, tamanho, qtd) values (?, ?, ?)", id, e.getKey(), e.getValue());   // o gatilho do banco soma o total em "estoque"
             Auditoria.registrar(s, quem, ip, "produtos", "INSERT", String.valueOf(id), null, c);
             return Map.of("id", id);
         });
@@ -103,27 +110,61 @@ public final class Catalogo {
             }
             p.add(id);
             s.u("update produtos set " + set + ", atualizado = now() where id = ?", p.toArray());
+            if (c.containsKey("tamanhos")) {   // tamanho novo entra com 0; tamanho que saiu deixa de contar no estoque
+                @SuppressWarnings("unchecked") List<String> novos = (List<String>) c.get("tamanhos");
+                for (var l : s.q("select tamanho from estoque_tam where produto = ?", id)) if (!novos.contains(Rows.s(l, "tamanho"))) s.u("delete from estoque_tam where produto = ? and tamanho = ?", id, Rows.s(l, "tamanho"));
+                for (String t : novos) s.u("insert into estoque_tam (produto, tamanho, qtd) values (?, ?, 0) on conflict (produto, tamanho) do nothing", id, t);
+            }
             Auditoria.registrar(s, quem, ip, "produtos", "UPDATE", String.valueOf(id), antes, c);
             return Map.of("id", id);
         });
     }
 
     // ───────── painel: estoque e vitrines ─────────
-    public Map<String, Object> definirEstoque(Principal quem, String ip, int produto, Integer qtd, Boolean oculto) {
-        if (qtd == null && oculto == null) throw ApiError.invalido("Informe qtd e/ou oculto.");
+    /** Lê as quantidades por tamanho ({"P":5,"M":2}). Só aceita tamanhos que a camisa vende e números inteiros de 0 a 100000. */
+    private static Map<String, Integer> lerQtds(Object v, java.util.Collection<?> permitidos) {
+        if (!(v instanceof Map<?, ?> mp) || mp.isEmpty()) throw ApiError.invalido("Informe a quantidade de cada tamanho.");
+        Map<String, Integer> r = new LinkedHashMap<>();
+        for (var e : mp.entrySet()) {
+            String t = String.valueOf(e.getKey());
+            if (!permitidos.contains(t)) throw ApiError.invalido("O tamanho " + t + " não é vendido nesta camisa.");
+            if (!(e.getValue() instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue()) || n.intValue() < 0 || n.intValue() > 100000) throw ApiError.invalido("Quantidade inválida para o tamanho " + t + ".");
+            r.put(t, n.intValue());
+        }
+        return r;
+    }
+    /** porTam = {"P":5,"M":2,...} (só os tamanhos enviados mudam). "qtd" é o formato antigo: coloca tudo no primeiro tamanho e zera os outros. */
+    public Map<String, Object> definirEstoque(Principal quem, String ip, int produto, Object porTam, Integer qtd, Boolean oculto) {
+        if (porTam == null && qtd == null && oculto == null) throw ApiError.invalido("Informe tamanhos e/ou oculto.");
         if (qtd != null && (qtd < 0 || qtd > 100000)) throw ApiError.invalido("Quantidade fora do limite.");
         return db.tx(s -> {
-            if (s.one("select 1 as x from produtos where id = ?", produto) == null) throw ApiError.naoEncontrado("Produto não encontrado.");
+            var prod = s.one("select tamanhos from produtos where id = ?", produto);
+            if (prod == null) throw ApiError.naoEncontrado("Produto não encontrado.");
+            List<Object> tams = Rows.a(prod, "tamanhos");
             var antes = s.one("select qtd, oculto from estoque where produto = ? for update", produto);
-            int q = qtd != null ? qtd : antes == null ? 0 : Rows.i(antes, "qtd"); boolean o = oculto != null ? oculto : antes != null && Rows.b(antes, "oculto");
-            s.u("insert into estoque (produto, qtd, oculto, atualizado) values (?, ?, ?, now()) on conflict (produto) do update set qtd = excluded.qtd, oculto = excluded.oculto, atualizado = now()", produto, q, o);
-            Auditoria.registrar(s, quem, ip, "estoque", antes == null ? "INSERT" : "UPDATE", String.valueOf(produto), antes, Map.of("qtd", q, "oculto", o));
-            return Map.of("produto", produto, "qtd", q, "oculto", o);
+            Map<String, Integer> novas = null;
+            if (porTam != null) novas = lerQtds(porTam, tams);
+            else if (qtd != null && !tams.isEmpty()) { novas = new LinkedHashMap<>(); for (Object t : tams) novas.put(t.toString(), 0); novas.put(tams.get(0).toString(), qtd); }
+            if (novas != null) for (var e : novas.entrySet())
+                s.u("insert into estoque_tam (produto, tamanho, qtd, atualizado) values (?, ?, ?, now()) on conflict (produto, tamanho) do update set qtd = excluded.qtd, atualizado = now()", produto, e.getKey(), e.getValue());
+            if (oculto != null)
+                s.u("insert into estoque (produto, qtd, oculto, atualizado) values (?, coalesce((select sum(qtd) from estoque_tam where produto = ?), 0), ?, now()) on conflict (produto) do update set oculto = excluded.oculto, atualizado = now()", produto, produto, oculto);
+            var depois = s.one("select qtd, oculto from estoque where produto = ?", produto);
+            Map<String, Object> tamanhos = new LinkedHashMap<>();
+            for (var l : s.q("select tamanho, qtd from estoque_tam where produto = ? order by tamanho", produto)) tamanhos.put(Rows.s(l, "tamanho"), l.get("qtd"));
+            Auditoria.registrar(s, quem, ip, "estoque", antes == null ? "INSERT" : "UPDATE", String.valueOf(produto), antes, Map.of("qtd", depois == null ? 0 : depois.get("qtd"), "oculto", depois != null && Rows.b(depois, "oculto"), "tamanhos", tamanhos));
+            return Map.of("produto", produto, "qtd", depois == null ? 0 : depois.get("qtd"), "oculto", depois != null && Rows.b(depois, "oculto"), "tamanhos", tamanhos);
         });
     }
     public Map<String, Object> estoqueAdmin() {
         Map<String, Object> m = new LinkedHashMap<>();
-        for (var r : db.q("select p.id, p.nome, p.ativo, coalesce(e.qtd, 0) as qtd, coalesce(e.oculto, false) as oculto from produtos p left join estoque e on e.produto = p.id order by p.id")) m.put(Rows.s(r, "id"), r);
+        for (var r : db.q("select p.id, p.nome, p.ativo, coalesce(e.qtd, 0) as qtd, coalesce(e.oculto, false) as oculto from produtos p left join estoque e on e.produto = p.id order by p.id")) {
+            Map<String, Object> x = new LinkedHashMap<>(r); x.put("tamanhos", new LinkedHashMap<String, Object>()); m.put(Rows.s(r, "id"), x);
+        }
+        for (var t : db.q("select produto, tamanho, qtd from estoque_tam order by produto, tamanho")) {
+            @SuppressWarnings("unchecked") Map<String, Object> x = (Map<String, Object>) m.get(Rows.s(t, "produto"));
+            if (x != null) { @SuppressWarnings("unchecked") Map<String, Object> tm = (Map<String, Object>) x.get("tamanhos"); tm.put(Rows.s(t, "tamanho"), t.get("qtd")); }
+        }
         return m;
     }
     public List<Map<String, Object>> produtosAdmin() { return db.q(BASE + "order by p.id"); }
@@ -177,7 +218,7 @@ public final class Catalogo {
     }
 
     // ───────── painel: cupons ─────────
-    public List<Map<String, Object>> cupons() { return db.q("select code, nome, tipo, valor, minimo, ate, ativo, usos, limite_usos from cupons order by ate desc, code"); }
+    public List<Map<String, Object>> cupons() { return db.q("select code, nome, tipo, valor, minimo, ate, ativo, usos, limite_usos from cupons where cliente_id is null order by ate desc, code"); }
     public Map<String, Object> salvarCupom(Principal quem, String ip, String codigo, Map<String, Object> b, boolean criar) {
         String code = codigo.toUpperCase();
         if (!code.matches("[A-Z0-9_-]{3,20}")) throw ApiError.invalido("Código do cupom: 3 a 20 letras, números, - ou _.");
