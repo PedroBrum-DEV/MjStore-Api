@@ -32,8 +32,9 @@ public final class Web {
 
     public final class Rota {
         final String metodo; final String[] segs; final Handler h; final Papel papel;
-        String limNome; int limMax, limJanela; int maxCorpo = 64 * 1024;
-        Rota(String m, String p, Papel papel, Handler h) { this.metodo = m; this.segs = p.substring(1).split("/"); this.papel = papel; this.h = h; }
+        String limNome; int limMax, limJanela; int maxCorpo;
+        // Corpo máximo por padrão: 16 KB nas rotas públicas (carrinho com 30 itens cabe folgado), 64 KB no painel. Imagens usam corpoMax().
+        Rota(String m, String p, Papel papel, Handler h) { this.metodo = m; this.segs = p.substring(1).split("/"); this.papel = papel; this.h = h; this.maxCorpo = p.startsWith("/api/admin") ? 64 * 1024 : 16 * 1024; }
         /** No máximo "max" chamadas por IP a cada "janelaS" segundos. */
         public Rota limite(String nome, int max, int janelaS) { limNome = nome; limMax = max; limJanela = janelaS; return this; }
         public Rota corpoMax(int bytes) { maxCorpo = bytes; return this; }
@@ -79,6 +80,15 @@ public final class Web {
         catch (IOException ignore) {}
     }
 
+    // Limite geral por IP (em memória, sem tocar no banco): segura varredura e inundação. As rotas sensíveis têm limites próprios, mais apertados.
+    private final Map<String, int[]> global = new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean passouDoGlobal(String ip) {
+        int max = cfg.num("LIMITE_GLOBAL_POR_MIN", 600); if (max <= 0) return false;
+        long minuto = System.currentTimeMillis() / 60_000L; String k = ip + ":" + minuto;
+        if (global.size() > 50_000) global.keySet().removeIf(x -> !x.endsWith(":" + minuto));
+        return global.computeIfAbsent(k, x -> new int[1])[0]++ >= max;
+    }
+
     private final Config cfg; private final Autenticador auth; private final Relator relator; private final Limitador limitador;
     private final List<Rota> rotas = new ArrayList<>(); private HttpServer server;
 
@@ -91,6 +101,11 @@ public final class Web {
     public Rota delete(String c, Papel p, Handler h) { return add("DELETE", c, p, h); }
 
     public int iniciar(int porta) throws IOException {
+        // Contra conexões lentas (slowloris): o servidor do JDK não tem prazo por padrão. Estas propriedades precisam estar definidas antes de criar o servidor.
+        System.setProperty("sun.net.httpserver.maxReqTime", "20");       // segundos para o cliente terminar de enviar a requisição
+        System.setProperty("sun.net.httpserver.maxRspTime", "60");       // segundos para a resposta terminar
+        System.setProperty("sun.net.httpserver.idleInterval", "30");     // conexão parada é fechada
+        System.setProperty("sun.net.httpserver.maxIdleConnections", "200");
         server = HttpServer.create(new InetSocketAddress(porta), 256);
         server.createContext("/", this::tratar);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -123,6 +138,10 @@ public final class Web {
             if (cfg.exigirHttps() && !"https".equalsIgnoreCase(ex.getRequestHeaders().getFirst("X-Forwarded-Proto")) && !path.equals("/saude"))
                 throw ApiError.invalido("Use HTTPS.");
             if (metodo.equals("OPTIONS")) return new Resp(204, null, new byte[0], Map.of());
+            if (!path.equals("/saude") && !path.startsWith("/midias/") && passouDoGlobal(ip)) {
+                Resp r = erroResp(ApiError.limite("Muitas requisições. Aguarde um minuto e tente de novo."), reqId);
+                return new Resp(r.status, r.tipo, r.corpo, Map.of("Retry-After", "60"));
+            }
             if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
             String[] segs = path.length() <= 1 ? new String[]{""} : path.substring(1).split("/", -1);
             Rota achada = null; Map<String, String> params = null; boolean caminhoExiste = false;

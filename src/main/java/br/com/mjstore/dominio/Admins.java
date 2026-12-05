@@ -24,10 +24,11 @@ public final class Admins {
     private static final int MAX_FALHAS = 5; private static final long BLOQUEIO_MIN = 15;
     private static final String GENERICO = "E-mail ou senha incorretos, ou conta temporariamente bloqueada.";
     private final Config cfg; private final Db db; private final Tokens tokens; private final byte[] chave;
-    private final String hashFalso;
+    private final String hashFalso; private final Emails emails;
 
-    public Admins(Config cfg, Db db, Tokens tokens, byte[] chaveCifra) {
-        this.cfg = cfg; this.db = db; this.tokens = tokens; this.chave = chaveCifra; this.hashFalso = Senhas.hash("nao-existe", cfg.pbkdf2());
+    public Admins(Config cfg, Db db, Tokens tokens, byte[] chaveCifra) { this(cfg, db, tokens, chaveCifra, null); }
+    public Admins(Config cfg, Db db, Tokens tokens, byte[] chaveCifra, Emails emails) {
+        this.emails = emails; this.cfg = cfg; this.db = db; this.tokens = tokens; this.chave = chaveCifra; this.hashFalso = Senhas.hash("nao-existe", cfg.pbkdf2());
     }
 
     /** Cria o administrador indicado no ambiente (ADMIN_BOOTSTRAP_EMAIL/SENHA), se esse e-mail ainda não existir. */
@@ -68,6 +69,8 @@ public final class Admins {
             return db.tx(s -> {
                 s.u("update usuarios_admin set ultimo_acesso = now() where id = ?", id);
                 Auditoria.registrar(s, null, ip, "seguranca", "login_sem_2fa", id.toString(), null, null);
+                // Sem 2FA, o aviso por e-mail é o que denuncia um acesso indevido: a loja recebe cada entrada no painel.
+                if (emails != null) emails.paraLoja(s, "Acesso ao painel", "<p>Alguém entrou no painel da loja agora (" + Emails.esc(Rows.s(u, "email")) + ").</p><p>Navegador: " + Emails.esc(agente == null ? "?" : agente.substring(0, Math.min(120, agente.length()))) + "</p><p>Se não foi você, troque a senha do painel agora.</p>", null);
                 return tokens.emitirSessao(s, "admin", id, Rows.s(u, "email"), Rows.i(u, "token_versao"), ip, agente);
             });
         }

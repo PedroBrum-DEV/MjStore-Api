@@ -43,7 +43,7 @@ public final class App {
         s.tokens = new Tokens(cfg, s.db);
         Frete frete = new Frete(cfg);
         s.catalogo = new Catalogo(s.db); s.pedidos = new Pedidos(cfg, s.db, frete, s.ajustes, s.emails);
-        s.admins = new Admins(cfg, s.db, s.tokens, chave); s.admins.bootstrap();
+        s.admins = new Admins(cfg, s.db, s.tokens, chave, s.emails); s.admins.bootstrap();
         s.clientes = new Clientes(cfg, s.db, s.tokens, s.emails, s.pedidos);
         s.lgpd = new Lgpd(s.db, s.ajustes, s.emails); s.backup = new Backup(cfg, s.db);
         s.web = new Web(cfg, s.tokens, s.limite::excedeu, new Erros(cfg));
