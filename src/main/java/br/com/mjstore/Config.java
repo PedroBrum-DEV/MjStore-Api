@@ -35,7 +35,8 @@ public final class Config {
         if (hopsProxy() < 1) e.add("TRUST_PROXY_HOPS precisa ser 1 ou mais (o servidor roda atrás do proxy HTTPS da hospedagem)");
         if (origensCors().contains("*")) e.add("CORS_ORIGINS não pode ser *");
         if (pbkdf2() < 210_000) e.add("PBKDF2_ITER abaixo do mínimo seguro (210000)");
-        if (!has("INFINITEPAY_HANDLE") || !get("INFINITEPAY_API_KEY", "").startsWith("inchk_")) e.add("Defina INFINITEPAY_HANDLE e INFINITEPAY_API_KEY (chave inchk_) para o pagamento online");
+        // Sem a InfinitePay a API sobe normalmente (catálogo, contas, painel); só a finalização da compra fica em manutenção.
+        if (!has("INFINITEPAY_HANDLE") || !get("INFINITEPAY_API_KEY", "").startsWith("inchk_")) Log.warn("infinitepay_nao_configurada", "acao", "defina INFINITEPAY_HANDLE e INFINITEPAY_API_KEY (inchk_) no Render para liberar o pagamento");
         if (!has("PUBLIC_URL") || !urlPublica().startsWith("https://")) e.add("PUBLIC_URL precisa ser https://");
         if (!has("DATABASE_URL") && !has("JDBC_URL")) e.add("DATABASE_URL não definida");
         if (!e.isEmpty()) throw new IllegalStateException("Configuração insegura para produção: " + String.join("; ", e));
