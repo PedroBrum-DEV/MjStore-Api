@@ -35,7 +35,7 @@ public final class Config {
         if (hopsProxy() < 1) e.add("TRUST_PROXY_HOPS precisa ser 1 ou mais (o servidor roda atrás do proxy HTTPS da hospedagem)");
         if (origensCors().contains("*")) e.add("CORS_ORIGINS não pode ser *");
         if (pbkdf2() < 210_000) e.add("PBKDF2_ITER abaixo do mínimo seguro (210000)");
-        if (!has("PIX_CHAVE")) e.add("PIX_CHAVE não definida (o pagamento é por Pix direto na conta da loja)");
+        if (!has("INFINITEPAY_HANDLE") || !get("INFINITEPAY_API_KEY", "").startsWith("inchk_")) e.add("Defina INFINITEPAY_HANDLE e INFINITEPAY_API_KEY (chave inchk_) para o pagamento online");
         if (!has("PUBLIC_URL") || !urlPublica().startsWith("https://")) e.add("PUBLIC_URL precisa ser https://");
         if (!has("DATABASE_URL") && !has("JDBC_URL")) e.add("DATABASE_URL não definida");
         if (!e.isEmpty()) throw new IllegalStateException("Configuração insegura para produção: " + String.join("; ", e));

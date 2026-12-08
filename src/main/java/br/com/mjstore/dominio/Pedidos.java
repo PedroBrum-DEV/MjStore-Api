@@ -29,11 +29,11 @@ public final class Pedidos {
     private static final SecureRandom RND = new SecureRandom();
 
     public record Linha(int produto, String nome, String tamanho, int qtd, BigDecimal precoUnit) {}
-    public record Calculo(List<Linha> linhas, BigDecimal subtotal, BigDecimal descPix, BigDecimal descCupom, BigDecimal frete, BigDecimal total, Frete.Opcao opcao, Cupons.Cupom cupom) {}
+    public record Calculo(List<Linha> linhas, BigDecimal subtotal, BigDecimal descPix, BigDecimal descCupom, BigDecimal frete, BigDecimal total, Frete.Opcao opcao, Cupons.Cupom cupom, String pagamento) {}
 
-    private final Config cfg; private final Db db; private final Frete frete; private final Ajustes aj; private final Emails emails; private final String segredo;
+    private final Config cfg; private final Db db; private final Frete frete; private final Ajustes aj; private final Emails emails; private final String segredo; private final InfinitePay infinite;
     public Pedidos(Config cfg, Db db, Frete frete, Ajustes aj, Emails emails) {
-        this.cfg = cfg; this.db = db; this.frete = frete; this.aj = aj; this.emails = emails;
+        this.cfg = cfg; this.db = db; this.frete = frete; this.aj = aj; this.emails = emails; this.infinite = new InfinitePay(cfg);
         this.segredo = cfg.get("JWT_SECRET", "dev-only-" + "x".repeat(40));
     }
 
@@ -63,23 +63,29 @@ public final class Pedidos {
         }
         Cupons.Cupom c = cupom == null || cupom.isBlank() ? null : Cupons.validar(s, cupom, sub);
         BigDecimal descCupom = c == null ? BigDecimal.ZERO : c.desconto(sub);
-        BigDecimal descPix = "pix".equals(pagamento) ? sub.multiply(aj.num("pix_desconto_pct", 10)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        BigDecimal descPix = "pix".equals(pagamento) ? descontoPix(sub) : BigDecimal.ZERO;
         List<Frete.Opcao> ops = Frete.aplicarGratis(frete.cotar(cep, totalQtd), sub, c != null && c.freteGratis(), aj.num("frete_gratis_minimo", 399));
         Frete.Opcao op = ops.stream().filter(o -> o.id().equals(servico)).findFirst().orElseThrow(() -> ApiError.invalido("Escolha uma forma de entrega válida."));
         BigDecimal total = sub.subtract(descPix).subtract(descCupom).add(op.valor()).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        return new Calculo(linhas, sub.setScale(2, RoundingMode.HALF_UP), descPix, descCupom, op.valor(), total, op, c);
+        return new Calculo(linhas, sub.setScale(2, RoundingMode.HALF_UP), descPix, descCupom, op.valor(), total, op, c, pagamento);
     }
+
+    /** Desconto do Pix: percentual sobre as camisas (sem o frete). */
+    private BigDecimal descontoPix(BigDecimal sub) { return sub.multiply(aj.num("pix_desconto_pct", 10)).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP); }
+    public boolean infinitePayAtivo() { return infinite.ativo(); }
 
     /** Simula o pedido (para o app mostrar o total antes de pagar). */
     public Map<String, Object> simular(Map<String, Object> b) {
         var itens = Val.lista(b, "itens", 1, 30);
-        String pag = formaDePagamento(b);
+        // Simulação: "pix" mostra o total com o desconto do Pix; "cartao" mostra o total cheio.
+        String pag = "infinitepay";
         Calculo c = db.tx(s -> calcular(s, itens, Val.opt(b, "cupom", 20), Val.digitos(b, "cep", 8, 8), Val.txt(b, "servico", 1, 10), pag));
         return resumoCalculo(c);
     }
     private Map<String, Object> resumoCalculo(Calculo c) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("subtotal", c.subtotal()); m.put("desconto_pix", c.descPix()); m.put("desconto_cupom", c.descCupom()); m.put("frete", c.frete()); m.put("total", c.total());
+        if ("infinitepay".equals(c.pagamento())) { BigDecimal dp = descontoPix(c.subtotal()); m.put("desconto_pix_link", dp); m.put("total_pix", c.total().subtract(dp).max(BigDecimal.ZERO)); }
         m.put("entrega", Map.of("id", c.opcao().id(), "nome", c.opcao().nome(), "prazo", c.opcao().prazo(), "gratis", c.opcao().gratis()));
         return m;
     }
@@ -104,14 +110,14 @@ public final class Pedidos {
     // ───────── criação ─────────
     public Map<String, Object> criar(Map<String, Object> b, UUID clienteId, String ip) {
         var itens = Val.lista(b, "itens", 1, 30);
-        String pagamento = formaDePagamento(b);
+        String pagamento = "infinitepay", metodo = metodoEscolhido(b);
         var cli = Val.obj(b, "cliente"); String nome = Val.txt(cli, "nome", 3, 80), email = Val.email(cli, "email"), tel = Val.digitos(cli, "tel", 10, 11);
         var e = Val.obj(b, "endereco"); Map<String, Object> end = new LinkedHashMap<>();
         end.put("cep", Val.digitos(e, "cep", 8, 8)); end.put("rua", Val.txt(e, "rua", 1, 100)); end.put("numero", Val.txt(e, "numero", 1, 10)); end.put("comp", Val.opt(e, "comp", 40));
         end.put("bairro", Val.txt(e, "bairro", 1, 60)); end.put("cidade", Val.txt(e, "cidade", 1, 60)); end.put("uf", Val.txt(e, "uf", 2, 2).toUpperCase());
         String servico = Val.txt(Val.obj(b, "frete"), "servico", 1, 10), cupom = Val.opt(b, "cupom", 20), idem = Val.opt(b, "idem", 64);
         if (!idem.isEmpty() && !idem.matches("[A-Za-z0-9_-]{8,64}")) throw ApiError.invalido("Chave de idempotência inválida.");
-        if (!cfg.has("PIX_CHAVE")) throw new ApiError(503, "indisponivel", "O Pix ainda não está configurado.");
+        if (!infinite.ativo()) throw new ApiError(503, "indisponivel", "O pagamento online ainda não está configurado. Tente de novo mais tarde.");
 
         if (!idem.isEmpty()) { var ja = db.one("select * from pedidos where idem = ?", idem); if (ja != null) return respostaCriacao(ja); }
 
@@ -130,12 +136,14 @@ public final class Pedidos {
                     dados.put("cliente", cliente); dados.put("endereco", end); dados.put("itens", its); dados.put("calculo", resumoCalculo(c));
                     dados.put("frete", Map.of("id", c.opcao().id(), "nome", c.opcao().nome(), "prazo", c.opcao().prazo(), "valor", c.frete(), "fonte", c.opcao().fonte(), "gratis", c.opcao().gratis()));
                     if (c.cupom() != null) dados.put("cupom", c.cupom().code());
-                    dados.put("pagamento_info", Map.of("tipo", "pix_manual"));
+                    dados.put("pagamento_info", Map.of("tipo", "infinitepay", "metodo", metodo));
                     s.u("insert into pedidos (id, pagamento, total, dados, email, cliente_id, idem, expira_em, cupom) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         id, pagamento, c.total(), Json.pg(dados), email, clienteId, idem.isEmpty() ? null : idem, expira, c.cupom() == null ? null : c.cupom().code());
                     for (Linha l : c.linhas()) s.u("insert into itens_pedido (pedido_id, produto, nome, tamanho, qtd, preco_unit) values (?, ?, ?, ?, ?, ?)", id, l.produto(), l.nome(), l.tamanho(), l.qtd(), l.precoUnit());
                     s.u("insert into pedido_historico (pedido_id, status, por) values (?, 'aguardando', 'cliente')", id);
-                    emails.pedidoCriado(s, id, dados, c.total(), pagamento, "Pague o Pix pelo site para confirmarmos o seu pedido.", link(id));
+                    emails.pedidoCriado(s, id, dados, c.total(), pagamento, ("pix".equals(metodo)
+                        ? "Pague com Pix (" + aj.num("pix_desconto_pct", 10) + "% de desconto) pelo link seguro da InfinitePay."
+                        : "Pague com cartão de crédito, em até 12x, pelo link seguro da InfinitePay.") + " Assim que o pagamento é aprovado, o pedido é confirmado sozinho, sem precisar mandar comprovante.", link(id));
                     return s.one("select * from pedidos where id = ?", id);
                 });
             } catch (Db.DbException ex) {
@@ -148,11 +156,104 @@ public final class Pedidos {
         return respostaCriacao(criado);
     }
 
-    /** Só existe Pix (QR Code e copia e cola, direto na conta da loja). O campo é opcional; qualquer outro valor é recusado. */
-    private static String formaDePagamento(Map<String, Object> b) {
-        String f = Val.opt(b, "pagamento", 10);
-        if (!f.isEmpty() && !f.equals("pix")) throw ApiError.invalido("Forma de pagamento indisponível: o pagamento é por Pix.");
-        return "pix";
+    /** Todo pagamento é online pela InfinitePay. O cliente escolhe no site se paga com Pix ou cartão. */
+    private static String metodoEscolhido(Map<String, Object> b) {
+        String f = Val.opt(b, "metodo", 12);
+        if (f.isEmpty()) f = Val.opt(b, "pagamento", 12);
+        if (f.equals("credit_card")) f = "cartao";
+        if (f.isEmpty() || f.equals("infinitepay")) return "pix";
+        if (!Set.of("pix", "cartao").contains(f)) throw ApiError.invalido("Forma de pagamento inválida.");
+        return f;
+    }
+
+    // ───────── InfinitePay ─────────
+    /** Gera (uma vez por forma de pagamento) o link da InfinitePay para um pedido aguardando pagamento. metodo null = a forma escolhida no site. */
+    private Map<String, Object> garantirLink(Map<String, Object> p, String metodo) {
+        if (!infinite.ativo() || !"infinitepay".equals(Rows.s(p, "pagamento")) || !"aguardando".equals(Rows.s(p, "status"))) return p;
+        Map<String, Object> d = Rows.m(p, "dados"), info = Rows.m(d, "pagamento_info");
+        String m = metodo != null ? metodo : String.valueOf(info.getOrDefault("metodo", "pix"));
+        if (!m.equals("pix") && !m.equals("cartao")) m = "pix";
+        @SuppressWarnings("unchecked") Map<String, Object> links = info.get("links") instanceof Map<?, ?> x ? new LinkedHashMap<>((Map<String, Object>) x) : new LinkedHashMap<>();
+        if (links.isEmpty() && info.get("link") != null) links.put(String.valueOf(info.getOrDefault("metodo", "ambos")), info.get("link"));   // pedidos antigos
+        Map<String, Object> novo = new LinkedHashMap<>(info);
+        if (links.get(m) == null) {
+            String id = Rows.s(p, "id"); Map<String, Object> calc = Rows.m(d, "calculo");
+            BigDecimal total = Rows.d(p, "total"), sub = new BigDecimal(String.valueOf(calc.getOrDefault("subtotal", total)));
+            BigDecimal frete = new BigDecimal(String.valueOf(calc.getOrDefault("frete", "0")));
+            // O desconto do Pix da InfinitePay é um percentual do valor todo; convertemos para dar o mesmo valor do site (desconto só nas camisas).
+            BigDecimal pct = total.signum() == 0 ? BigDecimal.ZERO : descontoPix(sub).multiply(BigDecimal.valueOf(100)).divide(total, 2, RoundingMode.DOWN);
+            Instant ate = p.get("expira_em") instanceof java.time.OffsetDateTime o ? o.toInstant() : p.get("expira_em") instanceof java.sql.Timestamp t ? t.toInstant() : null;
+            @SuppressWarnings("unchecked") List<Map<String, Object>> itens = (List<Map<String, Object>>) d.getOrDefault("itens", List.of());
+            String retorno = cfg.urlApp().isEmpty() ? null : cfg.urlApp() + "/pedido/" + id + "?token=" + token(id) + "&retorno=infinitepay";
+            String aviso = cfg.urlPublica().startsWith("https://") ? cfg.urlPublica() + "/api/pagamentos/infinitepay" : null;
+            InfinitePay.Link l = infinite.criarLink(id, itens, frete, total, Rows.m(d, "cliente"), Rows.m(d, "endereco"), retorno, aviso, ate, pct, m);
+            if (l == null) return p;
+            links.put(m, l.url());
+        }
+        novo.put("tipo", "infinitepay"); novo.put("metodo", m); novo.put("links", links); novo.put("link", links.get(m));
+        if (novo.equals(info)) return p;
+        db.u("update pedidos set dados = jsonb_set(dados, '{pagamento_info}', ?::jsonb), atualizado = now() where id = ? and status = 'aguardando'", Json.str(novo), Rows.s(p, "id"));
+        var r = db.one("select * from pedidos where id = ?", Rows.s(p, "id")); return r == null ? p : r;
+    }
+
+    /** O cliente troca a forma de pagamento (Pix ↔ cartão) na página do pedido. */
+    public Map<String, Object> linkPagamento(String id, String token, String metodo) {
+        exigirToken(id, token);
+        if (!"pix".equals(metodo) && !"cartao".equals(metodo)) throw ApiError.invalido("Forma de pagamento inválida.");
+        if (!infinite.ativo()) throw new ApiError(503, "indisponivel", "Pagamento online desativado.");
+        var p = db.one("select * from pedidos where id = ?", id); if (p == null) throw ApiError.naoEncontrado("Pedido não encontrado.");
+        if (!"aguardando".equals(Rows.s(p, "status"))) throw ApiError.conflito("Este pedido não está aguardando pagamento.");
+        var r = garantirLink(p, metodo);
+        Object link = Rows.m(Rows.m(r, "dados"), "pagamento_info").get("link");
+        if (link == null || !metodo.equals(Rows.m(Rows.m(r, "dados"), "pagamento_info").get("metodo"))) throw new ApiError(503, "indisponivel", "Não conseguimos abrir o pagamento agora. Tente de novo em instantes.");
+        return visao(r, false);
+    }
+
+    /** Confere na InfinitePay e, se aprovado, confirma o pedido (baixa estoque, avisa o cliente). Chamado pelo aviso da InfinitePay e pela volta do cliente ao site. */
+    public boolean confirmarInfinitePay(String id, String transacao, String slug, String origem) {
+        if (id == null || !ID.matcher(id).matches()) throw ApiError.invalido("Pedido inválido.");
+        if (transacao == null || transacao.isBlank() || transacao.length() > 100 || slug == null || slug.isBlank() || slug.length() > 100) throw ApiError.invalido("Dados do pagamento incompletos.");
+        if (!infinite.ativo()) throw new ApiError(503, "indisponivel", "Pagamento online desativado.");
+        var p = db.one("select * from pedidos where id = ?", id); if (p == null) throw ApiError.naoEncontrado("Pedido não encontrado.");
+        if (!"infinitepay".equals(Rows.s(p, "pagamento"))) throw ApiError.conflito("Este pedido não é pago pela InfinitePay.");
+        String st = Rows.s(p, "status");
+        if (!"aguardando".equals(st) && !"cancelado".equals(st)) {   // já confirmado: se for outra transação, o cliente pagou duas vezes
+            Map<String, Object> pi = Rows.m(Rows.m(p, "dados"), "pagamento_info");
+            if (!transacao.equals(String.valueOf(pi.get("transacao"))) && !String.valueOf(pi.getOrDefault("duplicadas", "")).contains("|" + transacao + "|")) {
+                InfinitePay.Conferencia dup = infinite.conferir(id, transacao, slug);
+                if (dup != null && dup.pago()) db.tx(s -> {
+                    s.u("update pedidos set dados = jsonb_set(dados, '{pagamento_info,duplicadas}', to_jsonb(coalesce(dados->'pagamento_info'->>'duplicadas', '|') || ?::text || '|')) where id = ?", transacao, id);
+                    emails.avisoLoja(s, "Pagamento em dobro no pedido " + id, "O pedido " + id + " já estava pago e a InfinitePay aprovou outro pagamento (transação " + transacao + ", " + Emails.brl(BigDecimal.valueOf(dup.valorPago(), 2)) + "). Devolva esse valor pelo app da InfinitePay.");
+                    return null; });
+            }
+            return true;
+        }
+        InfinitePay.Conferencia c = infinite.conferir(id, transacao, slug);
+        if (c == null) throw new ApiError(503, "indisponivel", "Não foi possível conferir o pagamento agora.");
+        if (!c.pago()) return false;
+        long esperado = InfinitePay.centavos(Rows.d(p, "total"));
+        if (c.valor() != esperado) {
+            Log.warn("infinitepay_valor_diferente", "pedido", id, "esperado", esperado, "link", c.valor());
+            db.tx(s -> { emails.avisoLoja(s, "Pagamento com valor diferente no pedido " + id, "A InfinitePay aprovou um pagamento de " + Emails.brl(BigDecimal.valueOf(c.valor(), 2)) + ", mas o pedido é de " + Emails.brl(Rows.d(p, "total")) + ". Confira antes de enviar."); return null; });
+            return false;
+        }
+        String forma = "pix".equals(c.forma()) ? "Pix" : "credit_card".equals(c.forma()) ? "cartão" + (c.parcelas() > 1 ? " em " + c.parcelas() + "x" : "") : c.forma();
+        return db.tx(s -> {
+            var q = s.one("select * from pedidos where id = ? for update", id);
+            if ("cancelado".equals(Rows.s(q, "status"))) {
+                emails.avisoLoja(s, "Pedido " + id + " foi pago depois de cancelado", "A InfinitePay aprovou o pagamento (" + forma + ") do pedido " + id + ", que já estava cancelado. Envie o pedido ou devolva o valor pelo app da InfinitePay.");
+                return true;
+            }
+            if (!"aguardando".equals(Rows.s(q, "status"))) return true;
+            Map<String, Object> info = new LinkedHashMap<>(Rows.m(Rows.m(q, "dados"), "pagamento_info"));
+            info.put("forma", c.forma()); info.put("parcelas", c.parcelas()); info.put("transacao", transacao); info.put("slug", slug); info.put("valor_pago", BigDecimal.valueOf(c.valorPago(), 2)); info.remove("link"); info.remove("links");
+            // No Pix o cliente paga com desconto: o total do pedido passa a ser o valor recebido.
+            BigDecimal novoTotal = "pix".equals(c.forma()) && c.valorPago() > 0 && c.valorPago() < c.valor() ? BigDecimal.valueOf(c.valorPago(), 2) : Rows.d(q, "total");
+            s.u("update pedidos set dados = jsonb_set(dados, '{pagamento_info}', ?::jsonb), total = ? where id = ?", Json.str(info), novoTotal, id);
+            var atual = s.one("select * from pedidos where id = ?", id);
+            confirmarTx(s, atual, "infinitepay", "pago na InfinitePay (" + forma + ", " + origem + ")");
+            return true;
+        });
     }
 
     private static String novoId() { StringBuilder sb = new StringBuilder("MJ"); for (int i = 0; i < 10; i++) sb.append(ALFA.charAt(RND.nextInt(ALFA.length()))); return sb.toString(); }
@@ -160,12 +261,12 @@ public final class Pedidos {
     // ───────── visões ─────────
     private Map<String, Object> pagamentoInfo(Map<String, Object> p) {
         Map<String, Object> dados = Rows.m(p, "dados"), info = new LinkedHashMap<>(Rows.m(dados, "pagamento_info"));
-        if ("pix".equals(Rows.s(p, "pagamento")) && "pix_manual".equals(info.get("tipo")) && "aguardando".equals(Rows.s(p, "status")))
-            info.put("copia_e_cola", Pix.payload(cfg.get("PIX_CHAVE", ""), cfg.get("PIX_NOME", cfg.nomeLoja()), cfg.get("PIX_CIDADE", "SAO PAULO"), Rows.d(p, "total"), Rows.s(p, "id")));
-        if (!"aguardando".equals(Rows.s(p, "status"))) { info.remove("copia_e_cola"); }
+        info.remove("duplicadas"); info.remove("transacao"); info.remove("slug");
+        if (!"aguardando".equals(Rows.s(p, "status"))) { info.remove("copia_e_cola"); info.remove("link"); info.remove("links"); }
         return info;
     }
     private Map<String, Object> respostaCriacao(Map<String, Object> p) {
+        if ("infinitepay".equals(Rows.s(p, "pagamento"))) p = garantirLink(p, null);
         Map<String, Object> v = visao(p, false); v.put("token", token(Rows.s(p, "id"))); return v;
     }
     /** Visão do pedido. Para o cliente, sem dados internos (conflito de estoque). */
@@ -181,11 +282,11 @@ public final class Pedidos {
     public Map<String, Object> obterPublico(String id, String token) {
         exigirToken(id, token);
         var p = db.one("select * from pedidos where id = ?", id); if (p == null) throw ApiError.naoEncontrado("Pedido não encontrado.");
-        return visao(p, false);
+        return visao(garantirLink(p, null), false);
     }
     public Map<String, Object> obterDoCliente(UUID cliente, String id) {
         var p = db.one("select * from pedidos where id = ? and cliente_id = ?", id, cliente); if (p == null) throw ApiError.naoEncontrado("Pedido não encontrado.");
-        Map<String, Object> v = visao(p, false); v.put("token", token(id)); return v;
+        Map<String, Object> v = visao(garantirLink(p, null), false); v.put("token", token(id)); return v;
     }
     public List<Map<String, Object>> listarDoCliente(UUID cliente) {
         return db.q("select id, criado, status, pagamento, total, rastreio from pedidos where cliente_id = ? order by criado desc limit 200", cliente);
@@ -278,19 +379,6 @@ public final class Pedidos {
             s.u("update pedidos set rastreio = ?, atualizado = now() where id = ?", cod, id);
             Auditoria.registrar(s, quem, ip, "pedidos", "UPDATE", id, Map.of("rastreio", Objects.toString(p.get("rastreio"), "")), Map.of("rastreio", cod)); return null; });
         return detalheAdmin(id);
-    }
-
-    /** O cliente avisa que pagou o Pix. Não muda o status: só avisa a loja para conferir o extrato. */
-    public void informarComprovante(String id, String token) {
-        exigirToken(id, token);
-        db.tx(s -> {
-            var p = s.one("select * from pedidos where id = ? for update", id);
-            if (p == null || !"pix".equals(Rows.s(p, "pagamento")) || !"aguardando".equals(Rows.s(p, "status"))) throw ApiError.conflito("Este pedido não está aguardando Pix.");
-            if (Rows.b(p, "pix_informado")) return null;
-            s.u("update pedidos set pix_informado = true where id = ?", id);
-            emails.avisoLoja(s, "Cliente informou o Pix do pedido " + id, "Confira o valor de " + Emails.brl(Rows.d(p, "total")) + " no extrato e confirme o pagamento no painel.");
-            return null;
-        });
     }
 
     // ───────── manutenção ─────────

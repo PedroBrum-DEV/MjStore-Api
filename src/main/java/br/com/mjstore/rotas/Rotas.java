@@ -47,7 +47,7 @@ public final class Rotas {
 
         // ───────── saúde e loja ─────────
         w.get("/saude", PUB, c -> { boolean b = db.ping(); return Web.Resp.json(b ? 200 : 503, Map.of("ok", b)); });
-        w.get("/api/loja", PUB, c -> Map.of("nome", cfg.nomeLoja(), "frete_gratis_minimo", aj.num("frete_gratis_minimo", 399), "pix_desconto_pct", aj.num("pix_desconto_pct", 10), "pix", cfg.has("PIX_CHAVE")));
+        w.get("/api/loja", PUB, c -> Map.of("nome", cfg.nomeLoja(), "frete_gratis_minimo", aj.num("frete_gratis_minimo", 399), "pix_desconto_pct", aj.num("pix_desconto_pct", 10), "pix", pedidos.infinitePayAtivo(), "infinitepay", pedidos.infinitePayAtivo()));
         w.get("/api/produtos", PUB, c -> cat.listar());
         w.get("/api/produtos/{id}", PUB, c -> cat.obter(inteiro(c.caminho.get("id"))));
         w.get("/api/vitrines", PUB, c -> cat.vitrines());
@@ -69,7 +69,19 @@ public final class Rotas {
             return Web.Resp.json(201, pedidos.criar(b, cliente, c.ip));
         }).limite("pedido", 10, 600);
         w.get("/api/pedidos/{id}", PUB, c -> pedidos.obterPublico(c.caminho.get("id"), tokenPedido(c))).limite("pedido_ver", 120, 600);
-        w.post("/api/pedidos/{id}/comprovante", PUB, c -> { pedidos.informarComprovante(c.caminho.get("id"), tokenPedido(c)); return ok(); }).limite("comprovante", 10, 600);
+        // InfinitePay: o cliente volta do pagamento com o número da transação; conferimos na InfinitePay antes de confirmar.
+        w.post("/api/pedidos/{id}/infinitepay", PUB, c -> { var b = c.json(); String id = c.caminho.get("id");
+            pedidos.obterPublico(id, tokenPedido(c));
+            boolean pago = pedidos.confirmarInfinitePay(id, Val.txt(b, "transaction_nsu", 1, 100), Val.txt(b, "slug", 1, 100), "retorno do cliente");
+            return Map.of("pago", pago, "pedido", pedidos.obterPublico(id, tokenPedido(c))); }).limite("ip_retorno", 20, 600);
+        // Aviso da InfinitePay (webhook). Sem assinatura: só serve de gatilho para a conferência no /payment_check.
+        w.post("/api/pagamentos/infinitepay", PUB, c -> { var b = c.json();
+            String id = Val.opt(b, "order_nsu", 20), tx = Val.opt(b, "transaction_nsu", 100), slug = Val.opt(b, "invoice_slug", 100);
+            if (id.isEmpty() || tx.isEmpty() || slug.isEmpty()) return Web.Resp.json(400, Map.of("ok", false));
+            try { boolean pago = pedidos.confirmarInfinitePay(id, tx, slug, "aviso da InfinitePay"); return Web.Resp.json(pago ? 200 : 400, Map.of("ok", pago)); }
+            catch (ApiError e) { return Web.Resp.json(e.status >= 500 ? 503 : 200, Map.of("ok", false)); } }).limite("ip_aviso", 120, 600);
+        // Troca a forma de pagamento (Pix ↔ cartão) de um pedido ainda não pago.
+        w.post("/api/pedidos/{id}/pagamento", PUB, c -> pedidos.linkPagamento(c.caminho.get("id"), tokenPedido(c), Val.txt(c.json(), "metodo", 3, 12))).limite("ip_link", 20, 600);
         w.get("/api/pedidos/{id}/rastreio", PUB, c -> {
             var p = pedidos.obterPublico(c.caminho.get("id"), tokenPedido(c)); String cod = Rows.s(p, "rastreio");
             Map<String, Object> r = new LinkedHashMap<>(); r.put("status", p.get("status")); r.put("codigo", cod);
