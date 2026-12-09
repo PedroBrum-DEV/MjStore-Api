@@ -47,7 +47,7 @@ public final class Rotas {
 
         // ───────── saúde e loja ─────────
         w.get("/saude", PUB, c -> { boolean b = db.ping(); return Web.Resp.json(b ? 200 : 503, Map.of("ok", b)); });
-        w.get("/api/loja", PUB, c -> Map.of("nome", cfg.nomeLoja(), "frete_gratis_minimo", aj.num("frete_gratis_minimo", 399), "pix_desconto_pct", aj.num("pix_desconto_pct", 10), "pix", pedidos.infinitePayAtivo(), "infinitepay", pedidos.infinitePayAtivo()));
+        w.get("/api/loja", PUB, c -> Map.of("nome", cfg.nomeLoja(), "frete_gratis_minimo", aj.num("frete_gratis_minimo", 399), "pix_desconto_pct", aj.num("pix_desconto_pct", 10), "pix", pedidos.infinitePayAtivo(), "infinitepay", pedidos.infinitePayAtivo(), "endereco_loja", frete.enderecoLoja(), "whatsapp", cfg.get("WHATSAPP_LOJA", "5511925805496")));
         w.get("/api/produtos", PUB, c -> cat.listar());
         w.get("/api/produtos/{id}", PUB, c -> cat.obter(inteiro(c.caminho.get("id"))));
         w.get("/api/vitrines", PUB, c -> cat.vitrines());

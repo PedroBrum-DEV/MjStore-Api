@@ -57,9 +57,23 @@ public final class Frete {
                        new Opcao("sedex", "SEDEX", new BigDecimal((String) g[2]), g[3] + " dias úteis", "tabela", false));
     }
 
-    /** Opções para o CEP, sem o desconto de frete grátis. */
-    @SuppressWarnings("unchecked")
+    public static final String ENDERECO_LOJA_PADRAO = "Rua Guilherme Vokurka, 181 - Jardim Piracuama, São Paulo - SP, 05763-410";
+    /** Endereço da loja (retirada e ponto de coleta da Uber Moto). Configurável por LOJA_ENDERECO. */
+    public String enderecoLoja() { String e = cfg.get("LOJA_ENDERECO", ""); return e.isBlank() ? ENDERECO_LOJA_PADRAO : e.trim(); }
+    /** Uber Moto só faz sentido na Grande São Paulo (CEPs 01000-000 a 09999-999). */
+    public static boolean atendeUber(String cep) { String d = soDigitos(cep); if (d.length() != 8) return false; int n = Integer.parseInt(d.substring(0, 5)); return n >= 1000 && n <= 9999; }
+
+    /** Opções para o CEP (Correios + retirada na loja + Uber Moto quando atende), sem o desconto de frete grátis. */
     public List<Opcao> cotar(String cep, int qtd) {
+        List<Opcao> ops = new ArrayList<>(cotarCorreios(cep, qtd));
+        ops.add(new Opcao("retirada", "Retirar na loja", BigDecimal.ZERO, "Pronto em até 1 dia útil após o pagamento", "loja", false));
+        if (atendeUber(cep)) ops.add(new Opcao("uber", "Uber Moto", BigDecimal.ZERO, "Você chama e paga a Uber Moto direto no app", "uber", false));
+        return ops;
+    }
+    private static boolean correios(Opcao o) { return o.id().equals("pac") || o.id().equals("sedex"); }
+
+    @SuppressWarnings("unchecked")
+    private List<Opcao> cotarCorreios(String cep, int qtd) {
         if (!cepValido(cep)) throw ApiError.invalido("CEP inválido.");
         String token = cfg.get("ME_TOKEN", ""), origem = soDigitos(cfg.get("CEP_ORIGEM", ""));
         if (!token.isEmpty() && origem.length() == 8) {
@@ -88,12 +102,12 @@ public final class Frete {
         return t;
     }
 
-    /** A opção mais barata sai grátis acima do mínimo ou com cupom de frete grátis. */
+    /** A opção dos Correios mais barata sai grátis acima do mínimo ou com cupom de frete grátis (retirada e Uber já não cobram nada). */
     public static List<Opcao> aplicarGratis(List<Opcao> ops, BigDecimal subtotal, boolean cupomFrete, BigDecimal minimo) {
-        if (ops.isEmpty() || !(cupomFrete || subtotal.compareTo(minimo) >= 0)) return ops;
-        BigDecimal menor = ops.stream().map(Opcao::valor).min(Comparator.naturalOrder()).get();
+        if (ops.stream().noneMatch(Frete::correios) || !(cupomFrete || subtotal.compareTo(minimo) >= 0)) return ops;
+        BigDecimal menor = ops.stream().filter(Frete::correios).map(Opcao::valor).min(Comparator.naturalOrder()).get();
         boolean[] usado = {false}; List<Opcao> out = new ArrayList<>();
-        for (Opcao o : ops) { if (!usado[0] && o.valor().compareTo(menor) == 0) { usado[0] = true; out.add(o.comValor(BigDecimal.ZERO, true)); } else out.add(o); }
+        for (Opcao o : ops) { if (!usado[0] && correios(o) && o.valor().compareTo(menor) == 0) { usado[0] = true; out.add(o.comValor(BigDecimal.ZERO, true)); } else out.add(o); }
         return out;
     }
 

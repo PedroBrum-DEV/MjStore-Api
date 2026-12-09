@@ -24,7 +24,7 @@ public final class Pedidos {
     public static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("^MJ[0-9A-Z]{4,14}$");
     private static final String ALFA = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final Map<String, Set<String>> TRANSICOES = Map.of(
-        "aguardando", Set.of("pago", "cancelado"), "pago", Set.of("separado", "cancelado"), "separado", Set.of("enviado", "cancelado"),
+        "aguardando", Set.of("pago", "cancelado"), "pago", Set.of("separado", "cancelado"), "separado", Set.of("enviado", "entregue", "cancelado"),
         "enviado", Set.of("entregue"), "entregue", Set.of(), "cancelado", Set.of());
     private static final SecureRandom RND = new SecureRandom();
 
@@ -134,7 +134,9 @@ public final class Pedidos {
                     for (Linha l : c.linhas()) { its.add(Map.of("produto", l.produto(), "nome", l.nome(), "tamanho", l.tamanho(), "qtd", l.qtd(), "preco_unit", l.precoUnit())); }
                     Map<String, Object> dados = new LinkedHashMap<>();
                     dados.put("cliente", cliente); dados.put("endereco", end); dados.put("itens", its); dados.put("calculo", resumoCalculo(c));
-                    dados.put("frete", Map.of("id", c.opcao().id(), "nome", c.opcao().nome(), "prazo", c.opcao().prazo(), "valor", c.frete(), "fonte", c.opcao().fonte(), "gratis", c.opcao().gratis()));
+                    Map<String, Object> fr = new LinkedHashMap<>(Map.of("id", c.opcao().id(), "nome", c.opcao().nome(), "prazo", c.opcao().prazo(), "valor", c.frete(), "fonte", c.opcao().fonte(), "gratis", c.opcao().gratis()));
+                    if (Set.of("retirada", "uber").contains(c.opcao().id())) fr.put("endereco_loja", frete.enderecoLoja());
+                    dados.put("frete", fr);
                     if (c.cupom() != null) dados.put("cupom", c.cupom().code());
                     dados.put("pagamento_info", Map.of("tipo", "infinitepay", "metodo", metodo));
                     s.u("insert into pedidos (id, pagamento, total, dados, email, cliente_id, idem, expira_em, cupom) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -143,7 +145,12 @@ public final class Pedidos {
                     s.u("insert into pedido_historico (pedido_id, status, por) values (?, 'aguardando', 'cliente')", id);
                     emails.pedidoCriado(s, id, dados, c.total(), pagamento, ("pix".equals(metodo)
                         ? "Pague com Pix (" + aj.num("pix_desconto_pct", 10) + "% de desconto) pelo link seguro da InfinitePay."
-                        : "Pague com cartão de crédito, em até 12x, pelo link seguro da InfinitePay.") + " Assim que o pagamento é aprovado, o pedido é confirmado sozinho, sem precisar mandar comprovante.", link(id));
+                        : "Pague com cartão de crédito, em até 12x, pelo link seguro da InfinitePay.") + " Assim que o pagamento é aprovado, o pedido é confirmado sozinho, sem precisar mandar comprovante."
+                        + switch (c.opcao().id()) {
+                            case "retirada" -> " Retirada na loja: " + frete.enderecoLoja() + ". Avisamos por e-mail quando estiver pronto.";
+                            case "uber" -> " Entrega por Uber Moto: depois do pagamento, abra o pedido no site, chame a Uber Moto (paga por você no app) e envie os dados da corrida para a loja pelo WhatsApp.";
+                            default -> "";
+                        }, link(id));
                     return s.one("select * from pedidos where id = ?", id);
                 });
             } catch (Db.DbException ex) {

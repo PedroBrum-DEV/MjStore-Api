@@ -42,8 +42,12 @@ public final class Emails {
         Map<String, Object> e = (Map<String, Object>) d.getOrDefault("endereco", Map.of()), f = (Map<String, Object>) d.getOrDefault("frete", Map.of());
         String end = e.isEmpty() ? "" : esc(e.get("rua")) + ", " + esc(e.get("numero")) + (esc(e.get("comp")).isEmpty() ? "" : " (" + esc(e.get("comp")) + ")") + " - " + esc(e.get("bairro")) + ", " + esc(e.get("cidade")) + "/" + esc(e.get("uf")) + ", CEP " + esc(e.get("cep"));
         return "<table style=\"font-size:14px;border-collapse:collapse\">" + lin("Pedido", "<b>" + esc(id) + "</b>") + lin("Pagamento", "Pix")
-            + lin("Itens", it.toString()) + lin("Entrega", esc(f.get("nome")) + " · " + esc(f.get("prazo"))) + lin("Endereço", end) + lin("Total", "<b>" + brl(total) + "</b>") + "</table>";
+            + lin("Itens", it.toString()) + lin("Entrega", esc(f.get("nome")) + " · " + esc(f.get("prazo"))) + (f.get("endereco_loja") != null ? lin("Loja", esc(f.get("endereco_loja"))) : "") + lin("Endereço", end) + lin("Total", "<b>" + brl(total) + "</b>") + "</table>";
     }
+    @SuppressWarnings("unchecked")
+    private static String tipoEntrega(Map<String, Object> d) { return d.get("frete") instanceof Map<?, ?> f ? String.valueOf(((Map<String, Object>) f).get("id")) : ""; }
+    @SuppressWarnings("unchecked")
+    private static String d_loja(Map<String, Object> d) { return d.get("frete") instanceof Map<?, ?> f ? String.valueOf(((Map<String, Object>) f).getOrDefault("endereco_loja", "")) : ""; }
     private static String lin(String a, String b) { return "<tr><td style=\"padding:4px 12px 4px 0;color:#707072;vertical-align:top\">" + esc(a) + "</td><td style=\"padding:4px 0\">" + b + "</td></tr>"; }
 
     private static String comLink(String corpo, String link) {
@@ -61,7 +65,9 @@ public final class Emails {
         Map<String, Object> c = (Map<String, Object>) d.getOrDefault("cliente", Map.of());
         String[] t = switch (status) {
             case "pago" -> new String[]{"Pagamento confirmado", "Recebemos o pagamento do pedido " + id + ". Vamos separar as suas camisas."};
-            case "separado" -> new String[]{"Pedido separado", "O pedido " + id + " foi separado e será enviado em breve."};
+            case "separado" -> "retirada".equals(tipoEntrega(d)) ? new String[]{"Pronto para retirada", "O pedido " + id + " está pronto. Pode retirar na loja: " + d_loja(d) + "."}
+                : "uber".equals(tipoEntrega(d)) ? new String[]{"Pronto para a Uber Moto", "O pedido " + id + " está pronto. Chame a Uber Moto com coleta na loja (" + d_loja(d) + ") e envie os dados da corrida pelo WhatsApp da loja."}
+                : new String[]{"Pedido separado", "O pedido " + id + " foi separado e será enviado em breve."};
             case "enviado" -> new String[]{"Pedido enviado", "O pedido " + id + " saiu para entrega." + (rastreio == null || rastreio.isBlank() ? "" : " Código de rastreio: " + rastreio + ".")};
             case "entregue" -> new String[]{"Pedido entregue", "O pedido " + id + " foi entregue. Obrigado pela compra!"};
             case "cancelado" -> new String[]{"Pedido cancelado", "O pedido " + id + " foi cancelado. Se já pagou, o reembolso é feito pela loja; fale com a gente se tiver dúvida."};
